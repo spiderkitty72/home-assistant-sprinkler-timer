@@ -37,16 +37,23 @@ from .const import (
     CONF_PROGRAM_SEQUENCE,
     CONF_PROGRAM_START,
     CONF_PROGRAMS,
+    CONF_RAIN_SENSOR,
+    CONF_RAIN_SENSOR_TYPE,
     CONF_STEP_MINUTES,
     CONF_STEP_ZONE,
     CONF_WEEK_START,
+    CONF_ZONE_DEPTH_GOAL,
     CONF_ZONE_ENABLED,
     CONF_ZONE_ENTITY,
+    CONF_ZONE_GOAL_RAISES_MAX,
     CONF_ZONE_HARD_LIMIT,
     CONF_ZONE_ID,
     CONF_ZONE_MANUAL_MINUTES,
     CONF_ZONE_MAX_RUN,
     CONF_ZONE_NAME,
+    CONF_ZONE_RATE,
+    CONF_ZONE_RATE_UNIT,
+    CONF_ZONE_WEEKLY_GOAL,
     CONF_ZONES,
     DEFAULT_GAP_SECONDS,
     DEFAULT_HARD_LIMIT_MINUTES,
@@ -54,6 +61,10 @@ from .const import (
     DEFAULT_MAX_RUN_MINUTES,
     DEFAULT_WEEK_START,
     DOMAIN,
+    RAIN_SENSOR_TYPES,
+    RAIN_WEEKLY,
+    RATE_IN_PER_HOUR,
+    RATE_UNITS,
     WEEK_DAYS,
 )
 
@@ -115,6 +126,41 @@ def _zone_schema(zone: dict[str, Any]) -> vol.Schema:
             ): _minutes_selector(1440),
             vol.Required(
                 CONF_ZONE_ENABLED, default=zone.get(CONF_ZONE_ENABLED, True)
+            ): BooleanSelector(),
+            vol.Required(
+                CONF_ZONE_DEPTH_GOAL, default=zone.get(CONF_ZONE_DEPTH_GOAL, False)
+            ): BooleanSelector(),
+            vol.Required(
+                CONF_ZONE_WEEKLY_GOAL, default=zone.get(CONF_ZONE_WEEKLY_GOAL, 1.0)
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=10,
+                    step=0.05,
+                    mode=NumberSelectorMode.BOX,
+                    unit_of_measurement="in",
+                )
+            ),
+            vol.Required(
+                CONF_ZONE_RATE, default=zone.get(CONF_ZONE_RATE, 1.0)
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=60, step=0.001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Required(
+                CONF_ZONE_RATE_UNIT,
+                default=zone.get(CONF_ZONE_RATE_UNIT, RATE_IN_PER_HOUR),
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=RATE_UNITS,
+                    mode=SelectSelectorMode.LIST,
+                    translation_key=CONF_ZONE_RATE_UNIT,
+                )
+            ),
+            vol.Required(
+                CONF_ZONE_GOAL_RAISES_MAX,
+                default=zone.get(CONF_ZONE_GOAL_RAISES_MAX, False),
             ): BooleanSelector(),
         }
     )
@@ -211,20 +257,43 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Edit the controller settings."""
+        options = self.config_entry.options
         if user_input is not None:
-            return self._save(**user_input)
+            return self._save(
+                **{
+                    CONF_WEEK_START: user_input[CONF_WEEK_START],
+                    CONF_RAIN_SENSOR: user_input.get(CONF_RAIN_SENSOR),
+                    CONF_RAIN_SENSOR_TYPE: user_input[CONF_RAIN_SENSOR_TYPE],
+                }
+            )
 
         schema = vol.Schema(
             {
                 vol.Required(
                     CONF_WEEK_START,
-                    default=self.config_entry.options.get(
-                        CONF_WEEK_START, DEFAULT_WEEK_START
-                    ),
+                    default=options.get(CONF_WEEK_START, DEFAULT_WEEK_START),
                 ): WEEK_START_SELECTOR,
+                vol.Optional(CONF_RAIN_SENSOR): EntitySelector(
+                    EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Required(
+                    CONF_RAIN_SENSOR_TYPE,
+                    default=options.get(CONF_RAIN_SENSOR_TYPE, RAIN_WEEKLY),
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=RAIN_SENSOR_TYPES,
+                        mode=SelectSelectorMode.LIST,
+                        translation_key=CONF_RAIN_SENSOR_TYPE,
+                    )
+                ),
             }
         )
-        return self.async_show_form(step_id="settings", data_schema=schema)
+        return self.async_show_form(
+            step_id="settings",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {CONF_RAIN_SENSOR: options.get(CONF_RAIN_SENSOR)}
+            ),
+        )
 
     async def async_step_add_zone(
         self, user_input: dict[str, Any] | None = None
@@ -279,6 +348,13 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
                 errors[CONF_ZONE_ENTITY] = "entity_in_use"
             elif user_input[CONF_ZONE_HARD_LIMIT] < user_input[CONF_ZONE_MAX_RUN]:
                 errors[CONF_ZONE_HARD_LIMIT] = "hard_limit_below_max"
+            elif user_input[CONF_ZONE_DEPTH_GOAL] and user_input[CONF_ZONE_RATE] <= 0:
+                errors[CONF_ZONE_RATE] = "rate_required"
+            elif (
+                user_input[CONF_ZONE_DEPTH_GOAL]
+                and user_input[CONF_ZONE_WEEKLY_GOAL] <= 0
+            ):
+                errors[CONF_ZONE_WEEKLY_GOAL] = "goal_required"
             else:
                 zone = {
                     CONF_ZONE_ID: self._editing_id or uuid.uuid4().hex,
@@ -288,6 +364,11 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
                     CONF_ZONE_MAX_RUN: user_input[CONF_ZONE_MAX_RUN],
                     CONF_ZONE_HARD_LIMIT: user_input[CONF_ZONE_HARD_LIMIT],
                     CONF_ZONE_ENABLED: user_input[CONF_ZONE_ENABLED],
+                    CONF_ZONE_DEPTH_GOAL: user_input[CONF_ZONE_DEPTH_GOAL],
+                    CONF_ZONE_WEEKLY_GOAL: user_input[CONF_ZONE_WEEKLY_GOAL],
+                    CONF_ZONE_RATE: user_input[CONF_ZONE_RATE],
+                    CONF_ZONE_RATE_UNIT: user_input[CONF_ZONE_RATE_UNIT],
+                    CONF_ZONE_GOAL_RAISES_MAX: user_input[CONF_ZONE_GOAL_RAISES_MAX],
                 }
                 if self._editing_id is None:
                     zones = [*self._zones, zone]
@@ -457,6 +538,14 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
         order = [z for z in self._program[CONF_PROGRAM_ZONES] if z in zones_by_id]
         # Fields are keyed by zone name so the form shows readable labels.
         names = {zone_id: zones_by_id[zone_id][CONF_ZONE_NAME] for zone_id in order}
+        # Depth goal zones have their minutes calculated, so they get no field.
+        basic = [
+            zone_id
+            for zone_id in order
+            if not zones_by_id[zone_id].get(CONF_ZONE_DEPTH_GOAL)
+        ]
+        if not basic and user_input is None:
+            user_input = {}
 
         if user_input is not None:
             program = {
@@ -466,7 +555,10 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
             }
             program[CONF_PROGRAM_ID] = self._editing_id or uuid.uuid4().hex
             program[CONF_PROGRAM_SEQUENCE] = [
-                {CONF_STEP_ZONE: zone_id, CONF_STEP_MINUTES: user_input[names[zone_id]]}
+                {
+                    CONF_STEP_ZONE: zone_id,
+                    CONF_STEP_MINUTES: user_input.get(names[zone_id], 0),
+                }
                 for zone_id in order
             ]
             if self._editing_id is None:
@@ -493,7 +585,7 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
                         ),
                     ),
                 ): _minutes_selector(1440)
-                for zone_id in order
+                for zone_id in basic
             }
         )
         return self.async_show_form(

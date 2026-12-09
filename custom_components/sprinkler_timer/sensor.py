@@ -10,7 +10,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfTime
+from homeassistant.const import UnitOfPrecipitationDepth, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_change
@@ -18,6 +18,7 @@ from homeassistant.helpers.event import async_track_time_change
 from . import SprinklerConfigEntry
 from .const import STATUSES
 from .entity import SprinklerEntity
+from .models import Zone
 
 
 async def async_setup_entry(
@@ -32,6 +33,14 @@ async def async_setup_entry(
             TimeRemainingSensor(entry, "time_remaining"),
             NextRunSensor(entry, "next_run"),
         ]
+    )
+    controller = entry.runtime_data
+    if controller.water is not None and controller.water.rain_sensor:
+        async_add_entities([RainThisWeekSensor(entry, "rain_this_week")])
+    async_add_entities(
+        ZoneWaterSensor(entry, zone)
+        for zone in controller.zones.values()
+        if zone.uses_depth
     )
 
 
@@ -117,3 +126,79 @@ class NextRunSensor(SprinklerEntity, SensorEntity):
                 None,
             )
         return {"program": name}
+
+
+class _MinuteRefresh(SprinklerEntity):
+    """Also refresh once a minute, for values that change with time."""
+
+    async def async_added_to_hass(self) -> None:
+        """Start the minute refresh."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_track_time_change(self.hass, self._handle_minute, second=0)
+        )
+
+    @callback
+    def _handle_minute(self, _now: datetime) -> None:
+        self.async_write_ha_state()
+
+
+class RainThisWeekSensor(_MinuteRefresh, SensorEntity):
+    """Inches of rain so far this week, from the rain sensor."""
+
+    _attr_translation_key = "rain_this_week"
+    _attr_device_class = SensorDeviceClass.PRECIPITATION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPrecipitationDepth.INCHES
+    _attr_suggested_display_precision = 2
+
+    @property
+    def native_value(self) -> float:
+        """Return this week's rain."""
+        return round(self.controller.water.rain_this_week, 3)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return when the week started."""
+        return {"week_start": self.controller.water.current_week_start().isoformat()}
+
+
+class ZoneWaterSensor(_MinuteRefresh, SensorEntity):
+    """Water a depth goal zone has put down this week, and its plan."""
+
+    _attr_translation_key = "zone_water"
+    _attr_device_class = SensorDeviceClass.PRECIPITATION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPrecipitationDepth.INCHES
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, entry: SprinklerConfigEntry, zone: Zone) -> None:
+        """Initialise the sensor."""
+        super().__init__(entry, f"zone_{zone.id}_water")
+        self.zone = zone
+        self._attr_translation_placeholders = {"zone": zone.name}
+
+    @property
+    def native_value(self) -> float:
+        """Return inches delivered this week."""
+        return round(self.controller.water.delivered(self.zone.id), 3)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the weekly goal and the plan for the remaining runs."""
+        plan = self.controller.depth_plan(self.zone)
+        if plan is None:
+            return {}
+
+        def _r(value: float | None, digits: int = 3) -> float | None:
+            return None if value is None else round(value, digits)
+
+        return {
+            "weekly_goal": plan.goal,
+            "rain_this_week": _r(plan.rain),
+            "still_needed": _r(plan.needed),
+            "runs_left": plan.runs_left,
+            "inches_per_run": _r(plan.inches_per_run),
+            "minutes_per_run": _r(plan.minutes_per_run, 1),
+            "goal_capped": plan.capped,
+        }

@@ -9,5 +9,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/spiderkitty72/home-assistant-sprinkler-timer/issues",
   "requirements": [],
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

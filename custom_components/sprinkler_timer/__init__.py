@@ -11,9 +11,19 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_PROGRAMS, CONF_ZONES, DOMAIN
+from .const import (
+    CONF_PROGRAMS,
+    CONF_RAIN_SENSOR,
+    CONF_RAIN_SENSOR_TYPE,
+    CONF_WEEK_START,
+    CONF_ZONES,
+    DEFAULT_WEEK_START,
+    DOMAIN,
+    RAIN_WEEKLY,
+)
 from .controller import SprinklerController
 from .models import Program, Zone
+from .water import WaterTracker
 
 PLATFORMS: list[Platform] = [
     Platform.BUTTON,
@@ -34,7 +44,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: SprinklerConfigEntry) ->
     _remove_stale_entities(hass, entry, "zone", {zone.id for zone in zones})
     _remove_stale_entities(hass, entry, "program", {p.id for p in programs})
 
-    controller = SprinklerController(hass, entry.entry_id, zones, programs)
+    water = WaterTracker(
+        hass,
+        entry.entry_id,
+        entry.options.get(CONF_WEEK_START, DEFAULT_WEEK_START),
+        entry.options.get(CONF_RAIN_SENSOR) or None,
+        entry.options.get(CONF_RAIN_SENSOR_TYPE, RAIN_WEEKLY),
+    )
+    controller = SprinklerController(hass, entry.entry_id, zones, programs, water)
     entry.runtime_data = controller
     await controller.async_start()
 
@@ -49,6 +66,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: SprinklerConfigEntry) -
     if unloaded:
         await entry.runtime_data.async_shutdown()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the controller's saved water totals."""
+    await WaterTracker(
+        hass, entry.entry_id, DEFAULT_WEEK_START, None, ""
+    ).async_remove()
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
