@@ -26,9 +26,19 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
+    TimeSelector,
 )
 
 from .const import (
+    CONF_PROGRAM_DAYS,
+    CONF_PROGRAM_GAP,
+    CONF_PROGRAM_ID,
+    CONF_PROGRAM_NAME,
+    CONF_PROGRAM_SEQUENCE,
+    CONF_PROGRAM_START,
+    CONF_PROGRAMS,
+    CONF_STEP_MINUTES,
+    CONF_STEP_ZONE,
     CONF_WEEK_START,
     CONF_ZONE_ENABLED,
     CONF_ZONE_ENTITY,
@@ -38,6 +48,7 @@ from .const import (
     CONF_ZONE_MAX_RUN,
     CONF_ZONE_NAME,
     CONF_ZONES,
+    DEFAULT_GAP_SECONDS,
     DEFAULT_HARD_LIMIT_MINUTES,
     DEFAULT_MANUAL_MINUTES,
     DEFAULT_MAX_RUN_MINUTES,
@@ -55,6 +66,17 @@ WEEK_START_SELECTOR = SelectSelector(
 )
 
 CONF_ZONE = "zone"
+CONF_PROGRAM = "program"
+CONF_PROGRAM_ZONES = "zones"
+
+DAYS_SELECTOR = SelectSelector(
+    SelectSelectorConfig(
+        options=WEEK_DAYS,
+        multiple=True,
+        mode=SelectSelectorMode.LIST,
+        translation_key=CONF_PROGRAM_DAYS,
+    )
+)
 
 
 def _minutes_selector(maximum: int) -> NumberSelector:
@@ -124,6 +146,7 @@ class SprinklerTimerConfigFlow(ConfigFlow, domain=DOMAIN):
                     options={
                         CONF_WEEK_START: user_input[CONF_WEEK_START],
                         CONF_ZONES: [],
+                        CONF_PROGRAMS: [],
                     },
                 )
 
@@ -154,10 +177,15 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
     def __init__(self) -> None:
         """Initialise the options flow."""
         self._editing_id: str | None = None
+        self._program: dict[str, Any] = {}
 
     @property
     def _zones(self) -> list[dict[str, Any]]:
         return list(self.config_entry.options.get(CONF_ZONES, []))
+
+    @property
+    def _programs(self) -> list[dict[str, Any]]:
+        return list(self.config_entry.options.get(CONF_PROGRAMS, []))
 
     def _save(self, **changes: Any) -> ConfigFlowResult:
         return self.async_create_entry(data={**self.config_entry.options, **changes})
@@ -174,7 +202,9 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
         """Show the main menu."""
         menu = ["settings", "add_zone"]
         if self._zones:
-            menu += ["edit_zone", "remove_zone"]
+            menu += ["edit_zone", "remove_zone", "add_program"]
+        if self._programs:
+            menu += ["edit_program", "remove_program"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_settings(
@@ -280,7 +310,18 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
         if user_input is not None:
             remove = set(user_input[CONF_ZONES])
             zones = [z for z in self._zones if z[CONF_ZONE_ID] not in remove]
-            return self._save(**{CONF_ZONES: zones})
+            programs = [
+                {
+                    **p,
+                    CONF_PROGRAM_SEQUENCE: [
+                        step
+                        for step in p.get(CONF_PROGRAM_SEQUENCE, [])
+                        if step[CONF_STEP_ZONE] not in remove
+                    ],
+                }
+                for p in self._programs
+            ]
+            return self._save(**{CONF_ZONES: zones, CONF_PROGRAMS: programs})
 
         schema = vol.Schema(
             {
@@ -294,3 +335,193 @@ class SprinklerTimerOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="remove_zone", data_schema=schema)
+
+    # ------------------------------------------------------------------
+    # Programs
+
+    def _program_choices(self) -> list[SelectOptionDict]:
+        return [
+            SelectOptionDict(value=p[CONF_PROGRAM_ID], label=p[CONF_PROGRAM_NAME])
+            for p in self._programs
+        ]
+
+    async def async_step_add_program(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Start adding a program."""
+        self._editing_id = None
+        self._program = {}
+        return await self.async_step_program()
+
+    async def async_step_edit_program(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick a program to edit."""
+        if user_input is not None:
+            self._editing_id = user_input[CONF_PROGRAM]
+            self._program = next(
+                p for p in self._programs if p[CONF_PROGRAM_ID] == self._editing_id
+            )
+            return await self.async_step_program()
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_PROGRAM): SelectSelector(
+                    SelectSelectorConfig(options=self._program_choices())
+                )
+            }
+        )
+        return self.async_show_form(step_id="edit_program", data_schema=schema)
+
+    async def async_step_program(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Name, days, start time, gap and which zones run, in order."""
+        errors: dict[str, str] = {}
+        current = self._program
+        if user_input is not None:
+            name = user_input[CONF_PROGRAM_NAME].strip()
+            others = [
+                p for p in self._programs if p[CONF_PROGRAM_ID] != self._editing_id
+            ]
+            if not name:
+                errors[CONF_PROGRAM_NAME] = "name_required"
+            elif any(
+                p[CONF_PROGRAM_NAME].casefold() == name.casefold() for p in others
+            ):
+                errors[CONF_PROGRAM_NAME] = "program_name_exists"
+            elif not user_input[CONF_PROGRAM_DAYS]:
+                errors[CONF_PROGRAM_DAYS] = "days_required"
+            elif not user_input[CONF_PROGRAM_ZONES]:
+                errors[CONF_PROGRAM_ZONES] = "zones_required"
+            else:
+                self._program = {
+                    **current,
+                    CONF_PROGRAM_NAME: name,
+                    CONF_PROGRAM_DAYS: [
+                        d for d in WEEK_DAYS if d in user_input[CONF_PROGRAM_DAYS]
+                    ],
+                    CONF_PROGRAM_START: user_input[CONF_PROGRAM_START],
+                    CONF_PROGRAM_GAP: user_input[CONF_PROGRAM_GAP],
+                    CONF_PROGRAM_ZONES: list(user_input[CONF_PROGRAM_ZONES]),
+                }
+                return await self.async_step_program_minutes()
+            current = {**current, **user_input}
+
+        current_zones = current.get(CONF_PROGRAM_ZONES) or [
+            step[CONF_STEP_ZONE] for step in current.get(CONF_PROGRAM_SEQUENCE, [])
+        ]
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_PROGRAM_NAME,
+                    default=current.get(CONF_PROGRAM_NAME, vol.UNDEFINED),
+                ): TextSelector(),
+                vol.Required(
+                    CONF_PROGRAM_DAYS, default=current.get(CONF_PROGRAM_DAYS, [])
+                ): DAYS_SELECTOR,
+                vol.Required(
+                    CONF_PROGRAM_START,
+                    default=current.get(CONF_PROGRAM_START, "05:00:00"),
+                ): TimeSelector(),
+                vol.Required(CONF_PROGRAM_ZONES, default=current_zones): SelectSelector(
+                    SelectSelectorConfig(
+                        options=self._zone_choices(),
+                        multiple=True,
+                        mode=SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Required(
+                    CONF_PROGRAM_GAP,
+                    default=current.get(CONF_PROGRAM_GAP, DEFAULT_GAP_SECONDS),
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0,
+                        max=600,
+                        step=1,
+                        mode=NumberSelectorMode.BOX,
+                        unit_of_measurement="s",
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="program", data_schema=schema, errors=errors
+        )
+
+    async def async_step_program_minutes(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Set the minutes for each zone in the program."""
+        zones_by_id = {z[CONF_ZONE_ID]: z for z in self._zones}
+        order = [z for z in self._program[CONF_PROGRAM_ZONES] if z in zones_by_id]
+        # Fields are keyed by zone name so the form shows readable labels.
+        names = {zone_id: zones_by_id[zone_id][CONF_ZONE_NAME] for zone_id in order}
+
+        if user_input is not None:
+            program = {
+                key: value
+                for key, value in self._program.items()
+                if key != CONF_PROGRAM_ZONES
+            }
+            program[CONF_PROGRAM_ID] = self._editing_id or uuid.uuid4().hex
+            program[CONF_PROGRAM_SEQUENCE] = [
+                {CONF_STEP_ZONE: zone_id, CONF_STEP_MINUTES: user_input[names[zone_id]]}
+                for zone_id in order
+            ]
+            if self._editing_id is None:
+                programs = [*self._programs, program]
+            else:
+                programs = [
+                    program if p[CONF_PROGRAM_ID] == self._editing_id else p
+                    for p in self._programs
+                ]
+            return self._save(**{CONF_PROGRAMS: programs})
+
+        existing = {
+            step[CONF_STEP_ZONE]: step[CONF_STEP_MINUTES]
+            for step in self._program.get(CONF_PROGRAM_SEQUENCE, [])
+        }
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    names[zone_id],
+                    default=existing.get(
+                        zone_id,
+                        zones_by_id[zone_id].get(
+                            CONF_ZONE_MANUAL_MINUTES, DEFAULT_MANUAL_MINUTES
+                        ),
+                    ),
+                ): _minutes_selector(1440)
+                for zone_id in order
+            }
+        )
+        return self.async_show_form(
+            step_id="program_minutes",
+            data_schema=schema,
+            description_placeholders={
+                "order": ", ".join(names[zone_id] for zone_id in order)
+            },
+        )
+
+    async def async_step_remove_program(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Remove one or more programs."""
+        if user_input is not None:
+            remove = set(user_input[CONF_PROGRAMS])
+            programs = [p for p in self._programs if p[CONF_PROGRAM_ID] not in remove]
+            return self._save(**{CONF_PROGRAMS: programs})
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_PROGRAMS): SelectSelector(
+                    SelectSelectorConfig(
+                        options=self._program_choices(),
+                        multiple=True,
+                        mode=SelectSelectorMode.LIST,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id="remove_program", data_schema=schema)

@@ -8,7 +8,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SprinklerConfigEntry
 from .entity import SprinklerEntity
-from .models import Zone
+from .models import Program, Zone
 
 
 async def async_setup_entry(
@@ -23,6 +23,10 @@ async def async_setup_entry(
     ]
     entities.extend(
         ZoneRunButton(entry, zone) for zone in entry.runtime_data.zones.values()
+    )
+    entities.extend(
+        ProgramRunButton(entry, program)
+        for program in entry.runtime_data.programs.values()
     )
     async_add_entities(entities)
 
@@ -61,3 +65,19 @@ class ZoneRunButton(SprinklerEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Run the zone."""
         await self.controller.async_run_zone(self.zone_id)
+
+
+class ProgramRunButton(SprinklerEntity, ButtonEntity):
+    """Run a program's sequence now."""
+
+    _attr_translation_key = "program_run"
+
+    def __init__(self, entry: SprinklerConfigEntry, program: Program) -> None:
+        """Initialise the button."""
+        super().__init__(entry, f"program_{program.id}_run")
+        self.program_id = program.id
+        self._attr_translation_placeholders = {"program": program.name}
+
+    async def async_press(self) -> None:
+        """Run the program."""
+        await self.controller.async_run_program(self.program_id)

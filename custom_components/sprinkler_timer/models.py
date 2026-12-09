@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from .const import (
+    CONF_PROGRAM_DAYS,
+    CONF_PROGRAM_GAP,
+    CONF_PROGRAM_ID,
+    CONF_PROGRAM_NAME,
+    CONF_PROGRAM_SEQUENCE,
+    CONF_PROGRAM_START,
+    CONF_STEP_MINUTES,
+    CONF_STEP_ZONE,
     CONF_ZONE_ENABLED,
     CONF_ZONE_ENTITY,
     CONF_ZONE_HARD_LIMIT,
@@ -13,9 +22,11 @@ from .const import (
     CONF_ZONE_MANUAL_MINUTES,
     CONF_ZONE_MAX_RUN,
     CONF_ZONE_NAME,
+    DEFAULT_GAP_SECONDS,
     DEFAULT_HARD_LIMIT_MINUTES,
     DEFAULT_MANUAL_MINUTES,
     DEFAULT_MAX_RUN_MINUTES,
+    WEEK_DAYS,
 )
 
 
@@ -62,3 +73,56 @@ class ZoneRun:
     seconds: float
     source: str
     gap_seconds: float = 0.0
+    program_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ProgramStep:
+    """One zone in a program's sequence."""
+
+    zone_id: str
+    minutes: float
+
+
+@dataclass(frozen=True)
+class Program:
+    """A schedule that runs a sequence of zones from a start time."""
+
+    id: str
+    name: str
+    days: tuple[str, ...]
+    start_time: time
+    sequence: tuple[ProgramStep, ...]
+    gap_seconds: float = DEFAULT_GAP_SECONDS
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Program:
+        """Build a program from stored options."""
+        return cls(
+            id=data[CONF_PROGRAM_ID],
+            name=data[CONF_PROGRAM_NAME],
+            days=tuple(data.get(CONF_PROGRAM_DAYS, [])),
+            start_time=time.fromisoformat(data[CONF_PROGRAM_START]),
+            sequence=tuple(
+                ProgramStep(step[CONF_STEP_ZONE], float(step[CONF_STEP_MINUTES]))
+                for step in data.get(CONF_PROGRAM_SEQUENCE, [])
+            ),
+            gap_seconds=float(data.get(CONF_PROGRAM_GAP, DEFAULT_GAP_SECONDS)),
+        )
+
+    def runs_on(self, day: date) -> bool:
+        """Return True if the program is scheduled on this date."""
+        return WEEK_DAYS[(day.weekday() + 1) % 7] in self.days
+
+    def next_start(self, now: datetime) -> datetime | None:
+        """Return the next start after ``now`` (a local, aware datetime)."""
+        if not self.days or not self.sequence:
+            return None
+        for offset in range(8):
+            day = now.date() + timedelta(days=offset)
+            if not self.runs_on(day):
+                continue
+            start = datetime.combine(day, self.start_time, tzinfo=now.tzinfo)
+            if start > now:
+                return start
+        return None

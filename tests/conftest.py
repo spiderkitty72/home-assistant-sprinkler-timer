@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.sprinkler_timer.const import DOMAIN
@@ -41,22 +42,61 @@ ZONES = [
 ]
 
 
+PROGRAMS = [
+    {
+        "id": "p1",
+        "name": "Morning",
+        "days": ["mon", "wed", "fri"],
+        "start_time": "05:30:00",
+        "gap_seconds": 5,
+        "sequence": [
+            {"zone_id": "z1", "minutes": 10},
+            {"zone_id": "z2", "minutes": 15},
+            {"zone_id": "z3", "minutes": 25},
+        ],
+    },
+    {
+        "id": "p2",
+        "name": "Evening",
+        "days": ["mon"],
+        "start_time": "05:40:00",
+        "gap_seconds": 0,
+        "sequence": [{"zone_id": "z2", "minutes": 3}],
+    },
+]
+
+
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     """Load integrations from custom_components in every test."""
     return
 
 
+FAKE_OUTPUTS = {"switch.front", "switch.back", "valve.garden"}
+
+
 @pytest.fixture
-def outputs(hass: HomeAssistant) -> list[tuple[str, str]]:
-    """Fake switch and valve services that record calls and set states."""
+async def outputs(hass: HomeAssistant) -> list[tuple[str, str]]:
+    """Fake switch and valve services that record calls and set states.
+
+    The switch component is set up first so that the integration's own
+    switches still work; calls for them are passed to the real entity.
+    """
+    assert await async_setup_component(hass, "switch", {})
     calls: list[tuple[str, str]] = []
 
     def make(domain: str, service: str, new_state: str):
         async def handler(call: ServiceCall) -> None:
-            for entity_id in [call.data["entity_id"]]:
-                calls.append((entity_id, new_state))
-                hass.states.async_set(entity_id, new_state, context=call.context)
+            entity_ids = call.data["entity_id"]
+            if isinstance(entity_ids, str):
+                entity_ids = [entity_ids]
+            for entity_id in entity_ids:
+                if entity_id in FAKE_OUTPUTS:
+                    calls.append((entity_id, new_state))
+                    hass.states.async_set(entity_id, new_state, context=call.context)
+                    continue
+                entity = hass.data["entity_components"][domain].get_entity(entity_id)
+                await getattr(entity, f"async_{service}")()
 
         hass.services.async_register(domain, service, handler)
 
@@ -77,7 +117,7 @@ async def controller_entry(hass: HomeAssistant, outputs: list[Any]) -> MockConfi
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Yard",
-        options={"week_start": "sun", "zones": ZONES},
+        options={"week_start": "sun", "zones": ZONES, "programs": PROGRAMS},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

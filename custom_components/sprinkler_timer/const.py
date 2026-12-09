@@ -15,6 +15,21 @@ CONF_ZONE_HARD_LIMIT = "hard_limit_minutes"
 CONF_ZONE_MANUAL_MINUTES = "manual_minutes"
 CONF_ZONE_ENABLED = "enabled"
 
+CONF_PROGRAMS = "programs"
+CONF_PROGRAM_ID = "id"
+CONF_PROGRAM_NAME = "name"
+CONF_PROGRAM_DAYS = "days"
+CONF_PROGRAM_START = "start_time"
+CONF_PROGRAM_SEQUENCE = "sequence"
+CONF_PROGRAM_GAP = "gap_seconds"
+CONF_STEP_ZONE = "zone_id"
+CONF_STEP_MINUTES = "minutes"
+
+DEFAULT_GAP_SECONDS = 5
+DEFAULT_MULTIPLIER = 1.0
+MIN_MULTIPLIER = 0.1
+MAX_MULTIPLIER = 3.0
+
 WEEK_DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
 DEFAULT_WEEK_START = "sun"
 
