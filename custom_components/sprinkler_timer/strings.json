@@ -1,5 +1,8 @@
 {
   "config": {
+    "initiate_flow": {
+      "user": "Add controller"
+    },
     "step": {
       "user": {
         "title": "Add a sprinkler controller",
@@ -23,12 +26,116 @@
     "step": {
       "init": {
         "title": "Controller settings",
+        "menu_options": {
+          "settings": "Controller settings",
+          "add_zone": "Add a zone",
+          "edit_zone": "Edit a zone",
+          "remove_zone": "Remove zones"
+        }
+      },
+      "settings": {
+        "title": "Controller settings",
         "data": {
           "week_start": "Week starts on"
         },
         "data_description": {
           "week_start": "Used for weekly watering goals and rainfall totals. Match the reset day of a weekly rain sensor."
         }
+      },
+      "add_zone": {
+        "title": "Add a zone",
+        "description": "A zone is one area watered by one valve.",
+        "data": {
+          "name": "Zone name",
+          "entity_id": "Valve",
+          "manual_minutes": "Manual run time",
+          "max_run_minutes": "Max run time",
+          "hard_limit_minutes": "Hard limit",
+          "enabled": "Enabled"
+        },
+        "data_description": {
+          "name": "For example Front lawn.",
+          "entity_id": "The switch or valve entity that turns this area's water on.",
+          "manual_minutes": "How long the zone runs when you press its Run button.",
+          "max_run_minutes": "No run of this zone is longer than this. Default 30 minutes.",
+          "hard_limit_minutes": "An absolute limit that nothing can go past. Default 120 minutes.",
+          "enabled": "A disabled zone is skipped."
+        }
+      },
+      "edit_zone": {
+        "title": "Edit a zone",
+        "data": {
+          "zone": "Zone"
+        }
+      },
+      "zone": {
+        "title": "Edit zone",
+        "data": {
+          "name": "Zone name",
+          "entity_id": "Valve",
+          "manual_minutes": "Manual run time",
+          "max_run_minutes": "Max run time",
+          "hard_limit_minutes": "Hard limit",
+          "enabled": "Enabled"
+        },
+        "data_description": {
+          "name": "For example Front lawn.",
+          "entity_id": "The switch or valve entity that turns this area's water on.",
+          "manual_minutes": "How long the zone runs when you press its Run button.",
+          "max_run_minutes": "No run of this zone is longer than this. Default 30 minutes.",
+          "hard_limit_minutes": "An absolute limit that nothing can go past. Default 120 minutes.",
+          "enabled": "A disabled zone is skipped."
+        }
+      },
+      "remove_zone": {
+        "title": "Remove zones",
+        "description": "The chosen zones and their entities are deleted.",
+        "data": {
+          "zones": "Zones to remove"
+        }
+      }
+    },
+    "error": {
+      "name_required": "Enter a name.",
+      "zone_name_exists": "Another zone already has this name.",
+      "entity_in_use": "Another zone already uses this entity.",
+      "hard_limit_below_max": "The hard limit can't be lower than the max run time."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "idle": "Idle",
+          "running": "Running",
+          "paused": "Paused"
+        },
+        "state_attributes": {
+          "current_zone": {
+            "name": "Current zone"
+          },
+          "source": {
+            "name": "Source"
+          },
+          "queue": {
+            "name": "Queue"
+          }
+        }
+      },
+      "time_remaining": {
+        "name": "Time remaining"
+      }
+    },
+    "button": {
+      "stop_all": {
+        "name": "Stop all"
+      },
+      "skip": {
+        "name": "Skip zone"
+      },
+      "zone_run": {
+        "name": "Run {zone}"
       }
     }
   },
