@@ -5,7 +5,7 @@ runs at a time, and programs run a sequence of zones on chosen days from a start
 time, each zone for its own duration.
 
 > **Status:** early development. Controllers, zones, manual runs, programs,
-> depth goals and rainfall adjustment work. The dashboard card is coming next.
+> depth goals, rainfall adjustment and the dashboard cards work.
 
 ## Planned features
 
@@ -131,6 +131,34 @@ Each controller is a device with these entities:
   the goal is capped.
 
 The switches and multipliers keep their values across restarts.
+
+## Dashboard cards
+
+The integration ships two cards and loads them automatically, so there is no
+resource to add. After installing or updating, refresh your browser. In a
+dashboard choose **Add card** and search for "Sprinkler", or add them in YAML:
+
+```yaml
+type: custom:sprinkler-timer-zones-card
+controller: Front Yard   # optional: leave out to show every controller
+expanded: false          # optional: start expanded
+```
+
+The **zones card** shows each controller with its status. Tap it to expand the
+list of zones. Each zone has its standard run time filled in, which you can
+change before pressing **Run**. A running or waiting zone has a **Stop**
+button, and a busy controller has **Stop all**.
+
+```yaml
+type: custom:sprinkler-timer-schedule-card
+controller: Front Yard   # optional
+```
+
+The **schedule card** lists each program with its days, an on/off switch, a
+**Run now** button, and a table with the start and stop time and minutes of
+every zone. Depth goal zones show their calculated minutes ("auto"), or "goal
+met" when the week's goal is already reached. Both cards take an optional
+`title`.
 
 ## How runs behave
 

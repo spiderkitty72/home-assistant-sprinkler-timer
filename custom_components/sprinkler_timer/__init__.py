@@ -6,10 +6,15 @@ programs and settings.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .const import (
     CONF_PROGRAMS,
@@ -24,6 +29,11 @@ from .const import (
 from .controller import SprinklerController
 from .models import Program, Zone
 from .water import WaterTracker
+from .websocket import async_register_websocket
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+CARDS_URL = f"/{DOMAIN}/sprinkler-timer-cards.js"
+CARDS_FILE = Path(__file__).parent / "frontend" / "sprinkler-timer-cards.js"
 
 PLATFORMS: list[Platform] = [
     Platform.BUTTON,
@@ -33,6 +43,21 @@ PLATFORMS: list[Platform] = [
 ]
 
 type SprinklerConfigEntry = ConfigEntry[SprinklerController]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the dashboard cards and their websocket commands."""
+    async_register_websocket(hass)
+    if hass.http is not None and "frontend" in hass.config.components:
+        from homeassistant.components.frontend import add_extra_js_url
+        from homeassistant.components.http import StaticPathConfig
+
+        integration = await async_get_integration(hass, DOMAIN)
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(CARDS_URL, str(CARDS_FILE), cache_headers=False)]
+        )
+        add_extra_js_url(hass, f"{CARDS_URL}?v={integration.version}")
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: SprinklerConfigEntry) -> bool:

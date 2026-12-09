@@ -428,6 +428,16 @@ class SprinklerController:
         await self._async_all_off()
         self._notify()
 
+    async def async_stop_zone(self, zone_id: str) -> None:
+        """Stop one zone, whether it is running or waiting in the queue."""
+        if zone_id not in self.zones:
+            raise HomeAssistantError(f"Unknown zone {zone_id}")
+        self.queue = deque(run for run in self.queue if run.zone_id != zone_id)
+        if self.active is not None and self.active.zone_id == zone_id:
+            await self._async_finish_active()
+        else:
+            self._notify()
+
     async def async_skip(self) -> None:
         """End the active zone and move on to the next one."""
         if self.active is not None:
