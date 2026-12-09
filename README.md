@@ -4,9 +4,9 @@ A sprinkler timer that works like a traditional irrigation controller: one zone
 runs at a time, and programs run a sequence of zones on chosen days from a start
 time, each zone for its own duration.
 
-> **Status:** early development. This release only creates controllers. Zones,
-> programs, the run engine, depth goals, rainfall adjustment and the dashboard
-> card are coming in the next milestones.
+> **Status:** early development. Controllers, zones and manual runs work.
+> Programs (schedules), depth goals, rainfall adjustment and the dashboard card
+> are coming in the next milestones.
 
 ## Planned features
 
@@ -41,6 +41,43 @@ When you add the integration, give the controller a name and pick the day your
 week starts on (default Sunday). Add the integration again for each extra
 controller. The week start can be changed later from the integration's
 **Configure** button.
+
+## Zones
+
+Open the controller's **Configure** button to add, edit or remove zones. A zone
+is one area watered by one valve. For each zone you set:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Zone name | | Shown on buttons and the dashboard |
+| Valve | | The `switch` or `valve` entity that turns the water on |
+| Manual run time | 10 min | How long the zone's Run button waters for |
+| Max run time | 30 min | No run of this zone is longer than this |
+| Hard limit | 120 min | An absolute limit nothing can go past |
+| Enabled | On | Disabled zones are skipped |
+
+## Entities
+
+Each controller is a device with these entities:
+
+- **Status** sensor: Idle, Running or Paused, with the current zone, source and
+  queue as attributes.
+- **Time remaining** sensor: minutes left on the running zone.
+- **Run _zone_** button for each zone: runs it for its manual run time.
+- **Skip zone** button: ends the current zone and moves on.
+- **Stop all** button: turns every zone off and clears the queue.
+
+## How runs behave
+
+- Only one zone per controller is on at a time.
+- Pressing a zone's Run button interrupts the running zone, which picks up
+  with its remaining time afterwards.
+- Manual always wins: if you switch a zone on by hand, the timer leaves it on
+  and pauses until you switch it off, then carries on.
+- Turning the running zone off by hand ends that run.
+- All zones are turned off when Home Assistant starts and when the controller
+  reloads (for example after changing its settings).
+- Unavailable or disabled zones are skipped.
 
 ## Development
 
