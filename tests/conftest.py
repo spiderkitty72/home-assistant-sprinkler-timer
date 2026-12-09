@@ -72,7 +72,7 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     return
 
 
-FAKE_OUTPUTS = {"switch.front", "switch.back", "valve.garden"}
+FAKE_OUTPUTS = {"switch.front", "switch.back", "switch.lawn", "valve.garden"}
 
 
 @pytest.fixture
@@ -107,6 +107,7 @@ async def outputs(hass: HomeAssistant) -> list[tuple[str, str]]:
 
     hass.states.async_set("switch.front", "off")
     hass.states.async_set("switch.back", "off")
+    hass.states.async_set("switch.lawn", "off")
     hass.states.async_set("valve.garden", "closed")
     return calls
 

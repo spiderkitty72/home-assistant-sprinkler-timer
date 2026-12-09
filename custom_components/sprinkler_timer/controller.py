@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from homeassistant.const import (
@@ -57,6 +58,7 @@ from .const import (
     signal_update,
 )
 from .models import Program, Zone, ZoneRun
+from .water import WaterTracker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,6 +67,22 @@ TICK_INTERVAL = timedelta(seconds=10)
 # Remember this many of our own service call contexts so that the state
 # changes they cause are not mistaken for someone switching a zone by hand.
 CONTEXT_HISTORY = 50
+# A depth goal run shorter than this is skipped.
+MIN_DEPTH_RUN_SECONDS = 30
+
+
+@dataclass
+class DepthPlan:
+    """Where a depth goal zone stands this week."""
+
+    goal: float
+    rain: float
+    delivered: float
+    needed: float
+    runs_left: int
+    inches_per_run: float | None
+    minutes_per_run: float | None
+    capped: bool
 
 
 class SprinklerController:
@@ -76,9 +94,11 @@ class SprinklerController:
         entry_id: str,
         zones: list[Zone],
         programs: list[Program] | None = None,
+        water: WaterTracker | None = None,
     ) -> None:
         """Initialise the controller."""
         self.hass = hass
+        self.water = water
         self.entry_id = entry_id
         self.zones: dict[str, Zone] = {zone.id: zone for zone in zones}
         self.programs: dict[str, Program] = {p.id: p for p in programs or []}
@@ -95,6 +115,7 @@ class SprinklerController:
         self.queue: deque[ZoneRun] = deque()
         self.active: ZoneRun | None = None
         self.active_ends: datetime | None = None
+        self.active_started: datetime | None = None
         self.in_gap = False
         self.manual_on: set[str] = set()
 
@@ -170,6 +191,8 @@ class SprinklerController:
 
     async def async_start(self) -> None:
         """Start watching zones and make sure every output is off."""
+        if self.water is not None:
+            await self.water.async_load()
         if self._by_entity:
             self._unsubs.append(
                 async_track_state_change_event(
@@ -207,11 +230,88 @@ class SprinklerController:
             unsub()
         self._unsubs.clear()
         self._cancel_timers()
+        self._record_delivered()
         self.queue.clear()
         self.active = None
         self.active_ends = None
+        self.active_started = None
         self.in_gap = False
         await self._async_all_off()
+        if self.water is not None:
+            await self.water.async_unload()
+
+    # ------------------------------------------------------------------
+    # Depth goals
+
+    def scheduled_runs_left(self, zone_id: str) -> int:
+        """Count this zone's scheduled runs from now until the week ends."""
+        if self.water is None or not self.enabled:
+            return 0
+        now = dt_util.now()
+        end = self.water.next_week_start()
+        count = 0
+        for program in self.programs.values():
+            if not self.program_enabled.get(program.id, True):
+                continue
+            per_start = sum(1 for step in program.sequence if step.zone_id == zone_id)
+            if per_start:
+                count += per_start * len(program.starts_between(now, end))
+        return count
+
+    def depth_plan(self, zone: Zone, *, starting_now: bool = False) -> DepthPlan | None:
+        """Work out how much a depth goal zone should water per run."""
+        if not zone.uses_depth or self.water is None:
+            return None
+        rain = self.water.rain_this_week
+        delivered = self.water.delivered(zone.id)
+        needed = max(0.0, zone.weekly_goal_in - rain - delivered)
+        runs_left = self.scheduled_runs_left(zone.id) + (1 if starting_now else 0)
+        if runs_left == 0:
+            return DepthPlan(
+                zone.weekly_goal_in, rain, delivered, needed, 0, None, None, False
+            )
+        per_run = needed / runs_left
+        minutes = zone.minutes_for_inches(per_run)
+        return DepthPlan(
+            goal=zone.weekly_goal_in,
+            rain=rain,
+            delivered=delivered,
+            needed=needed,
+            runs_left=runs_left,
+            inches_per_run=per_run,
+            minutes_per_run=minutes,
+            capped=minutes > zone.cap_minutes,
+        )
+
+    def _depth_seconds(self, zone: Zone, *, starting_now: bool) -> float:
+        plan = self.depth_plan(zone, starting_now=starting_now)
+        if plan is None or plan.minutes_per_run is None:
+            return 0.0
+        if plan.capped:
+            _LOGGER.warning(
+                "Zone %s needs %.1f minutes to reach its weekly goal but is "
+                "capped at %.0f minutes",
+                zone.name,
+                plan.minutes_per_run,
+                zone.cap_minutes,
+            )
+        return zone.capped_seconds(plan.minutes_per_run)
+
+    def _record_delivered(self) -> None:
+        """Count the water the active run put down."""
+        zone = self.active_zone
+        if (
+            zone is None
+            or self.water is None
+            or not zone.uses_depth
+            or self.active_started is None
+        ):
+            return
+        seconds = (dt_util.utcnow() - self.active_started).total_seconds()
+        if self.active is not None:
+            seconds = min(seconds, self.active.seconds)
+        hours = seconds / 3600
+        self.water.add_delivered(zone.id, hours * zone.rate_in_per_hour)
 
     # ------------------------------------------------------------------
     # Commands
@@ -267,7 +367,12 @@ class SprinklerController:
             zone = self.zones.get(step.zone_id)
             if zone is None or not zone.enabled:
                 continue
-            seconds = zone.capped_seconds(step.minutes * multiplier)
+            if zone.uses_depth:
+                # Worked out again just before the zone starts.
+                seconds = self._depth_seconds(zone, starting_now=True)
+                seconds = max(seconds, MIN_DEPTH_RUN_SECONDS)
+            else:
+                seconds = zone.capped_seconds(step.minutes * multiplier)
             if seconds <= 0:
                 continue
             runs.append(
@@ -277,6 +382,7 @@ class SprinklerController:
                     source,
                     gap_seconds=program.gap_seconds if runs else 0.0,
                     program_id=program.id,
+                    depth=zone.uses_depth,
                 )
             )
         return runs
@@ -312,13 +418,25 @@ class SprinklerController:
     async def async_stop_all(self) -> None:
         """Turn every zone off and clear the queue."""
         self._cancel_timers()
+        self._record_delivered()
         self.queue.clear()
         self.active = None
         self.active_ends = None
+        self.active_started = None
         self.in_gap = False
         self.manual_on.clear()
         await self._async_all_off()
         self._notify()
+
+    async def async_stop_zone(self, zone_id: str) -> None:
+        """Stop one zone, whether it is running or waiting in the queue."""
+        if zone_id not in self.zones:
+            raise HomeAssistantError(f"Unknown zone {zone_id}")
+        self.queue = deque(run for run in self.queue if run.zone_id != zone_id)
+        if self.active is not None and self.active.zone_id == zone_id:
+            await self._async_finish_active()
+        else:
+            self._notify()
 
     async def async_skip(self) -> None:
         """End the active zone and move on to the next one."""
@@ -345,6 +463,13 @@ class SprinklerController:
             zone = self.zones.get(run.zone_id)
             if zone is None or not zone.enabled:
                 continue
+            if run.depth:
+                run.seconds = self._depth_seconds(zone, starting_now=True)
+                if run.seconds < MIN_DEPTH_RUN_SECONDS:
+                    _LOGGER.info(
+                        "Skipping zone %s: its weekly goal is already met", zone.name
+                    )
+                    continue
             if run.seconds <= 0:
                 continue
             state = self.hass.states.get(zone.entity_id)
@@ -360,7 +485,8 @@ class SprinklerController:
                 continue
 
             self.active = run
-            self.active_ends = dt_util.utcnow() + timedelta(seconds=run.seconds)
+            self.active_started = dt_util.utcnow()
+            self.active_ends = self.active_started + timedelta(seconds=run.seconds)
             self._run_timer = async_call_later(
                 self.hass, run.seconds, self._async_run_timer_fired
             )
@@ -378,9 +504,11 @@ class SprinklerController:
     async def _async_finish_active(self, *, turn_off: bool = True) -> None:
         """End the active run and continue with the queue."""
         self._cancel_run_timer()
+        self._record_delivered()
         zone = self.active_zone
         self.active = None
         self.active_ends = None
+        self.active_started = None
         if turn_off and zone is not None:
             await self._async_switch(zone, False)
 
@@ -408,13 +536,21 @@ class SprinklerController:
         run = self.active
         zone = self.active_zone
         self._cancel_run_timer()
+        self._record_delivered()
         self.active = None
         self.active_ends = None
+        self.active_started = None
         if zone is not None:
             await self._async_switch(zone, False)
         if remaining > 1:
             self.queue.appendleft(
-                ZoneRun(run.zone_id, remaining, run.source, gap_seconds=0)
+                ZoneRun(
+                    run.zone_id,
+                    remaining,
+                    run.source,
+                    gap_seconds=0,
+                    program_id=run.program_id,
+                )
             )
 
     @callback

@@ -14,6 +14,21 @@ CONF_ZONE_MAX_RUN = "max_run_minutes"
 CONF_ZONE_HARD_LIMIT = "hard_limit_minutes"
 CONF_ZONE_MANUAL_MINUTES = "manual_minutes"
 CONF_ZONE_ENABLED = "enabled"
+CONF_ZONE_DEPTH_GOAL = "depth_goal"
+CONF_ZONE_WEEKLY_GOAL = "weekly_goal_in"
+CONF_ZONE_RATE = "delivery_rate"
+CONF_ZONE_RATE_UNIT = "rate_unit"
+CONF_ZONE_GOAL_RAISES_MAX = "goal_can_raise_max"
+
+RATE_IN_PER_HOUR = "in_hr"
+RATE_IN_PER_MINUTE = "in_min"
+RATE_UNITS = [RATE_IN_PER_HOUR, RATE_IN_PER_MINUTE]
+
+CONF_RAIN_SENSOR = "rain_sensor"
+CONF_RAIN_SENSOR_TYPE = "rain_sensor_type"
+RAIN_DAILY = "daily"
+RAIN_WEEKLY = "weekly"
+RAIN_SENSOR_TYPES = [RAIN_DAILY, RAIN_WEEKLY]
 
 CONF_PROGRAMS = "programs"
 CONF_PROGRAM_ID = "id"

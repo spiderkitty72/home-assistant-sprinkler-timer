@@ -39,10 +39,14 @@
       "settings": {
         "title": "Controller settings",
         "data": {
-          "week_start": "Week starts on"
+          "week_start": "Week starts on",
+          "rain_sensor": "Rain sensor",
+          "rain_sensor_type": "Rain sensor type"
         },
         "data_description": {
-          "week_start": "Used for weekly watering goals and rainfall totals. Match the reset day of a weekly rain sensor."
+          "week_start": "Used for weekly watering goals and rainfall totals. Match the reset day of a weekly rain sensor.",
+          "rain_sensor": "Optional. A sensor reporting rainfall in inches (mm also works). Depth goal zones water less by the rain that has fallen this week.",
+          "rain_sensor_type": "Daily: the sensor counts today's rain and resets each day. Weekly: it counts this week's rain."
         }
       },
       "add_zone": {
@@ -54,7 +58,12 @@
           "manual_minutes": "Manual run time",
           "max_run_minutes": "Max run time",
           "hard_limit_minutes": "Hard limit",
-          "enabled": "Enabled"
+          "enabled": "Enabled",
+          "depth_goal": "Depth goal",
+          "weekly_goal_in": "Weekly goal",
+          "delivery_rate": "Delivery rate",
+          "rate_unit": "Delivery rate unit",
+          "goal_can_raise_max": "Goal can raise max run time"
         },
         "data_description": {
           "name": "For example Front lawn.",
@@ -62,7 +71,12 @@
           "manual_minutes": "How long the zone runs when you press its Run button.",
           "max_run_minutes": "No run of this zone is longer than this. Default 30 minutes.",
           "hard_limit_minutes": "An absolute limit that nothing can go past. Default 120 minutes.",
-          "enabled": "A disabled zone is skipped."
+          "enabled": "A disabled zone is skipped.",
+          "depth_goal": "Calculate this zone's run times from a weekly inches goal instead of fixed minutes. Use it for areas like grass.",
+          "weekly_goal_in": "Inches of water per week, including rain. Depth goal only.",
+          "delivery_rate": "How fast the zone puts down water, measured with a catch-cup test. Depth goal only.",
+          "rate_unit": "Inches per hour or inches per minute.",
+          "goal_can_raise_max": "Let runs go past the max run time, up to the hard limit, to reach the goal. Depth goal only."
         }
       },
       "edit_zone": {
@@ -79,7 +93,12 @@
           "manual_minutes": "Manual run time",
           "max_run_minutes": "Max run time",
           "hard_limit_minutes": "Hard limit",
-          "enabled": "Enabled"
+          "enabled": "Enabled",
+          "depth_goal": "Depth goal",
+          "weekly_goal_in": "Weekly goal",
+          "delivery_rate": "Delivery rate",
+          "rate_unit": "Delivery rate unit",
+          "goal_can_raise_max": "Goal can raise max run time"
         },
         "data_description": {
           "name": "For example Front lawn.",
@@ -87,7 +106,12 @@
           "manual_minutes": "How long the zone runs when you press its Run button.",
           "max_run_minutes": "No run of this zone is longer than this. Default 30 minutes.",
           "hard_limit_minutes": "An absolute limit that nothing can go past. Default 120 minutes.",
-          "enabled": "A disabled zone is skipped."
+          "enabled": "A disabled zone is skipped.",
+          "depth_goal": "Calculate this zone's run times from a weekly inches goal instead of fixed minutes. Use it for areas like grass.",
+          "weekly_goal_in": "Inches of water per week, including rain. Depth goal only.",
+          "delivery_rate": "How fast the zone puts down water, measured with a catch-cup test. Depth goal only.",
+          "rate_unit": "Inches per hour or inches per minute.",
+          "goal_can_raise_max": "Let runs go past the max run time, up to the hard limit, to reach the goal. Depth goal only."
         }
       },
       "remove_zone": {
@@ -123,7 +147,7 @@
       },
       "program_minutes": {
         "title": "Zone run times",
-        "description": "Run order: {order}.\n\nSet how many minutes each zone runs. The program's multiplier scales these times."
+        "description": "Run order: {order}.\n\nSet how many minutes each zone runs. The program's multiplier scales these times. Zones with a depth goal have their times calculated, so they aren't listed."
       },
       "remove_program": {
         "title": "Remove programs",
@@ -140,7 +164,9 @@
       "hard_limit_below_max": "The hard limit can't be lower than the max run time.",
       "program_name_exists": "Another program already has this name.",
       "days_required": "Pick at least one day.",
-      "zones_required": "Pick at least one zone."
+      "zones_required": "Pick at least one zone.",
+      "rate_required": "Enter the zone's delivery rate to use a depth goal.",
+      "goal_required": "Enter a weekly goal to use a depth goal."
     }
   },
   "entity": {
@@ -175,6 +201,40 @@
         "state_attributes": {
           "program": {
             "name": "Program"
+          }
+        }
+      },
+      "rain_this_week": {
+        "name": "Rain this week",
+        "state_attributes": {
+          "week_start": {
+            "name": "Week start"
+          }
+        }
+      },
+      "zone_water": {
+        "name": "{zone} water this week",
+        "state_attributes": {
+          "weekly_goal": {
+            "name": "Weekly goal"
+          },
+          "rain_this_week": {
+            "name": "Rain this week"
+          },
+          "still_needed": {
+            "name": "Still needed"
+          },
+          "runs_left": {
+            "name": "Runs left"
+          },
+          "inches_per_run": {
+            "name": "Inches per run"
+          },
+          "minutes_per_run": {
+            "name": "Minutes per run"
+          },
+          "goal_capped": {
+            "name": "Goal capped"
           }
         }
       }
@@ -228,6 +288,18 @@
         "thu": "Thursday",
         "fri": "Friday",
         "sat": "Saturday"
+      }
+    },
+    "rate_unit": {
+      "options": {
+        "in_hr": "Inches per hour",
+        "in_min": "Inches per minute"
+      }
+    },
+    "rain_sensor_type": {
+      "options": {
+        "daily": "Daily total",
+        "weekly": "Weekly total"
       }
     }
   }

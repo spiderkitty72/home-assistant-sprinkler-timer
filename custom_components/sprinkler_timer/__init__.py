@@ -6,14 +6,34 @@ programs and settings.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
-from .const import CONF_PROGRAMS, CONF_ZONES, DOMAIN
+from .const import (
+    CONF_PROGRAMS,
+    CONF_RAIN_SENSOR,
+    CONF_RAIN_SENSOR_TYPE,
+    CONF_WEEK_START,
+    CONF_ZONES,
+    DEFAULT_WEEK_START,
+    DOMAIN,
+    RAIN_WEEKLY,
+)
 from .controller import SprinklerController
 from .models import Program, Zone
+from .water import WaterTracker
+from .websocket import async_register_websocket
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+CARDS_URL = f"/{DOMAIN}/sprinkler-timer-cards.js"
+CARDS_FILE = Path(__file__).parent / "frontend" / "sprinkler-timer-cards.js"
 
 PLATFORMS: list[Platform] = [
     Platform.BUTTON,
@@ -25,6 +45,21 @@ PLATFORMS: list[Platform] = [
 type SprinklerConfigEntry = ConfigEntry[SprinklerController]
 
 
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the dashboard cards and their websocket commands."""
+    async_register_websocket(hass)
+    if hass.http is not None and "frontend" in hass.config.components:
+        from homeassistant.components.frontend import add_extra_js_url
+        from homeassistant.components.http import StaticPathConfig
+
+        integration = await async_get_integration(hass, DOMAIN)
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(CARDS_URL, str(CARDS_FILE), cache_headers=False)]
+        )
+        add_extra_js_url(hass, f"{CARDS_URL}?v={integration.version}")
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: SprinklerConfigEntry) -> bool:
     """Set up a sprinkler controller from a config entry."""
     zones = [Zone.from_dict(data) for data in entry.options.get(CONF_ZONES, [])]
@@ -34,7 +69,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: SprinklerConfigEntry) ->
     _remove_stale_entities(hass, entry, "zone", {zone.id for zone in zones})
     _remove_stale_entities(hass, entry, "program", {p.id for p in programs})
 
-    controller = SprinklerController(hass, entry.entry_id, zones, programs)
+    water = WaterTracker(
+        hass,
+        entry.entry_id,
+        entry.options.get(CONF_WEEK_START, DEFAULT_WEEK_START),
+        entry.options.get(CONF_RAIN_SENSOR) or None,
+        entry.options.get(CONF_RAIN_SENSOR_TYPE, RAIN_WEEKLY),
+    )
+    controller = SprinklerController(hass, entry.entry_id, zones, programs, water)
     entry.runtime_data = controller
     await controller.async_start()
 
@@ -49,6 +91,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: SprinklerConfigEntry) -
     if unloaded:
         await entry.runtime_data.async_shutdown()
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the controller's saved water totals."""
+    await WaterTracker(
+        hass, entry.entry_id, DEFAULT_WEEK_START, None, ""
+    ).async_remove()
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
