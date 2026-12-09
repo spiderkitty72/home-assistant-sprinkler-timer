@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a sprinkler controller",
+        "description": "Each controller has its own zones, programs and settings, and runs independently of other controllers.",
+        "data": {
+          "name": "Controller name",
+          "week_start": "Week starts on"
+        },
+        "data_description": {
+          "name": "For example Front yard.",
+          "week_start": "Used for weekly watering goals and rainfall totals. Match the reset day of a weekly rain sensor."
+        }
+      }
+    },
+    "error": {
+      "name_required": "Enter a name.",
+      "name_exists": "A controller with this name already exists."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Controller settings",
+        "data": {
+          "week_start": "Week starts on"
+        },
+        "data_description": {
+          "week_start": "Used for weekly watering goals and rainfall totals. Match the reset day of a weekly rain sensor."
+        }
+      }
+    }
+  },
+  "selector": {
+    "week_start": {
+      "options": {
+        "sun": "Sunday",
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday"
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "domain": "sprinkler_timer",
+  "name": "Sprinkler Timer",
+  "codeowners": ["@spiderkitty72"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/spiderkitty72/home-assistant-sprinkler-timer",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/spiderkitty72/home-assistant-sprinkler-timer/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
