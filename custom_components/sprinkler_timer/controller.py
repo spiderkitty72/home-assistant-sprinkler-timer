@@ -11,6 +11,10 @@ that switches outputs. It keeps to these rules:
   its remaining time afterwards.
 * Every zone output is turned off when the controller starts.
 * Zones that are disabled, missing or unavailable are skipped.
+
+Programs start at their start time on their chosen days while both the
+controller and the program are enabled. A program that comes due while
+another is running is queued behind it.
 """
 
 from __future__ import annotations
@@ -38,18 +42,21 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
+    async_track_time_change,
     async_track_time_interval,
 )
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    DEFAULT_MULTIPLIER,
     SOURCE_MANUAL,
+    SOURCE_PROGRAM,
     STATUS_IDLE,
     STATUS_PAUSED,
     STATUS_RUNNING,
     signal_update,
 )
-from .models import Zone, ZoneRun
+from .models import Program, Zone, ZoneRun
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,11 +70,26 @@ CONTEXT_HISTORY = 50
 class SprinklerController:
     """Queue and run zones for one controller, one at a time."""
 
-    def __init__(self, hass: HomeAssistant, entry_id: str, zones: list[Zone]) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry_id: str,
+        zones: list[Zone],
+        programs: list[Program] | None = None,
+    ) -> None:
         """Initialise the controller."""
         self.hass = hass
         self.entry_id = entry_id
         self.zones: dict[str, Zone] = {zone.id: zone for zone in zones}
+        self.programs: dict[str, Program] = {p.id: p for p in programs or []}
+
+        # Set by the controller switch, program switches and multiplier
+        # numbers, which restore their values across restarts.
+        self.enabled = True
+        self.program_enabled: dict[str, bool] = dict.fromkeys(self.programs, True)
+        self.multipliers: dict[str, float] = dict.fromkeys(
+            self.programs, DEFAULT_MULTIPLIER
+        )
         self._by_entity: dict[str, Zone] = {zone.entity_id: zone for zone in zones}
 
         self.queue: deque[ZoneRun] = deque()
@@ -109,6 +131,32 @@ class SprinklerController:
         return max(0.0, (self.active_ends - dt_util.utcnow()).total_seconds())
 
     @property
+    def active_program(self) -> Program | None:
+        """Return the program the active zone belongs to, if any."""
+        if self.active is None or self.active.program_id is None:
+            return None
+        return self.programs.get(self.active.program_id)
+
+    def program_next_start(self, program_id: str) -> datetime | None:
+        """Return when a program will next start on its own."""
+        program = self.programs.get(program_id)
+        if program is None or not self.program_enabled.get(program_id, True):
+            return None
+        return program.next_start(dt_util.now())
+
+    @property
+    def next_run(self) -> datetime | None:
+        """Return when the next scheduled program starts."""
+        if not self.enabled:
+            return None
+        starts = [
+            start
+            for program_id in self.programs
+            if (start := self.program_next_start(program_id)) is not None
+        ]
+        return min(starts, default=None)
+
+    @property
     def queued_zone_names(self) -> list[str]:
         """Return the names of zones waiting to run, in order."""
         return [
@@ -126,6 +174,17 @@ class SprinklerController:
             self._unsubs.append(
                 async_track_state_change_event(
                     self.hass, list(self._by_entity), self._async_zone_changed
+                )
+            )
+
+        for program in self.programs.values():
+            self._unsubs.append(
+                async_track_time_change(
+                    self.hass,
+                    self._async_program_due(program.id),
+                    hour=program.start_time.hour,
+                    minute=program.start_time.minute,
+                    second=program.start_time.second,
                 )
             )
 
@@ -168,6 +227,79 @@ class SprinklerController:
         await self._async_interrupt_active()
         self.queue.appendleft(run)
         await self._async_start_next()
+
+    async def async_run_program(self, program_id: str) -> None:
+        """Run a program now, ahead of anything queued.
+
+        This is a manual run: it ignores the program's days and the enabled
+        switches, and interrupts the active zone, which resumes afterwards.
+        """
+        program = self.programs.get(program_id)
+        if program is None:
+            raise HomeAssistantError(f"Unknown program {program_id}")
+        runs = self._program_runs(program, SOURCE_MANUAL)
+        if not runs:
+            return
+        await self._async_interrupt_active()
+        self.queue.extendleft(reversed(runs))
+        await self._async_start_next()
+
+    def set_enabled(self, enabled: bool) -> None:
+        """Turn scheduling on or off for the whole controller."""
+        self.enabled = enabled
+        self._notify()
+
+    def set_program_enabled(self, program_id: str, enabled: bool) -> None:
+        """Turn a program's schedule on or off."""
+        self.program_enabled[program_id] = enabled
+        self._notify()
+
+    def set_multiplier(self, program_id: str, multiplier: float) -> None:
+        """Set a program's multiplier for basic zones."""
+        self.multipliers[program_id] = multiplier
+        self._notify()
+
+    def _program_runs(self, program: Program, source: str) -> list[ZoneRun]:
+        """Turn a program's sequence into zone runs."""
+        multiplier = self.multipliers.get(program.id, DEFAULT_MULTIPLIER)
+        runs: list[ZoneRun] = []
+        for step in program.sequence:
+            zone = self.zones.get(step.zone_id)
+            if zone is None or not zone.enabled:
+                continue
+            seconds = zone.capped_seconds(step.minutes * multiplier)
+            if seconds <= 0:
+                continue
+            runs.append(
+                ZoneRun(
+                    zone.id,
+                    seconds,
+                    source,
+                    gap_seconds=program.gap_seconds if runs else 0.0,
+                    program_id=program.id,
+                )
+            )
+        return runs
+
+    def _async_program_due(self, program_id: str):
+        """Return the time listener that starts a program on schedule."""
+
+        async def _async_due(now: datetime) -> None:
+            program = self.programs.get(program_id)
+            if program is None:
+                return
+            if not self.enabled or not self.program_enabled.get(program_id, True):
+                return
+            if not program.runs_on(dt_util.as_local(now).date()):
+                return
+            runs = self._program_runs(program, SOURCE_PROGRAM)
+            if runs and (self.queue or self.active or self.in_gap):
+                # Keep a gap between the previous program and this one.
+                runs[0].gap_seconds = program.gap_seconds
+            _LOGGER.debug("Program %s is due", program.name)
+            await self.async_enqueue(runs)
+
+        return _async_due
 
     async def async_enqueue(self, runs: list[ZoneRun]) -> None:
         """Add runs to the end of the queue and start if idle."""

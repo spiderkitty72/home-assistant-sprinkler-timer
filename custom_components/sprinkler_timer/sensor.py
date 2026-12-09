@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -10,8 +11,9 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import UnitOfTime
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_time_change
 
 from . import SprinklerConfigEntry
 from .const import STATUSES
@@ -25,7 +27,11 @@ async def async_setup_entry(
 ) -> None:
     """Set up controller sensors."""
     async_add_entities(
-        [StatusSensor(entry, "status"), TimeRemainingSensor(entry, "time_remaining")]
+        [
+            StatusSensor(entry, "status"),
+            TimeRemainingSensor(entry, "time_remaining"),
+            NextRunSensor(entry, "next_run"),
+        ]
     )
 
 
@@ -46,8 +52,10 @@ class StatusSensor(SprinklerEntity, SensorEntity):
         """Return the current zone and the queue."""
         controller = self.controller
         zone = controller.active_zone
+        program = controller.active_program
         return {
             "current_zone": zone.name if zone else None,
+            "current_program": program.name if program else None,
             "source": controller.active.source if controller.active else None,
             "queue": controller.queued_zone_names,
         }
@@ -69,3 +77,43 @@ class TimeRemainingSensor(SprinklerEntity, SensorEntity):
         if seconds is None:
             return None
         return round(seconds / 60, 2)
+
+
+class NextRunSensor(SprinklerEntity, SensorEntity):
+    """When the next scheduled program starts."""
+
+    _attr_translation_key = "next_run"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    async def async_added_to_hass(self) -> None:
+        """Also refresh at each minute, so a passed start moves on."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_track_time_change(self.hass, self._handle_minute, second=0)
+        )
+
+    @callback
+    def _handle_minute(self, _now: datetime) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the next start time."""
+        return self.controller.next_run
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the name of the next program."""
+        controller = self.controller
+        next_run = controller.next_run
+        name = None
+        if next_run is not None:
+            name = next(
+                (
+                    controller.programs[pid].name
+                    for pid in controller.programs
+                    if controller.program_next_start(pid) == next_run
+                ),
+                None,
+            )
+        return {"program": name}

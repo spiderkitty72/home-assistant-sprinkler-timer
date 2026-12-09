@@ -11,11 +11,16 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_ZONES, DOMAIN
+from .const import CONF_PROGRAMS, CONF_ZONES, DOMAIN
 from .controller import SprinklerController
-from .models import Zone
+from .models import Program, Zone
 
-PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR]
+PLATFORMS: list[Platform] = [
+    Platform.BUTTON,
+    Platform.NUMBER,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 type SprinklerConfigEntry = ConfigEntry[SprinklerController]
 
@@ -23,9 +28,13 @@ type SprinklerConfigEntry = ConfigEntry[SprinklerController]
 async def async_setup_entry(hass: HomeAssistant, entry: SprinklerConfigEntry) -> bool:
     """Set up a sprinkler controller from a config entry."""
     zones = [Zone.from_dict(data) for data in entry.options.get(CONF_ZONES, [])]
-    _remove_stale_zone_entities(hass, entry, zones)
+    programs = [
+        Program.from_dict(data) for data in entry.options.get(CONF_PROGRAMS, [])
+    ]
+    _remove_stale_entities(hass, entry, "zone", {zone.id for zone in zones})
+    _remove_stale_entities(hass, entry, "program", {p.id for p in programs})
 
-    controller = SprinklerController(hass, entry.entry_id, zones)
+    controller = SprinklerController(hass, entry.entry_id, zones, programs)
     entry.runtime_data = controller
     await controller.async_start()
 
@@ -47,19 +56,18 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-def _remove_stale_zone_entities(
-    hass: HomeAssistant, entry: ConfigEntry, zones: list[Zone]
+def _remove_stale_entities(
+    hass: HomeAssistant, entry: ConfigEntry, kind: str, keep: set[str]
 ) -> None:
-    """Remove entities that belong to zones which were deleted."""
+    """Remove entities that belong to zones or programs which were deleted."""
     registry = er.async_get(hass)
-    prefix = f"{entry.entry_id}_zone_"
-    keep = {zone.id for zone in zones}
+    prefix = f"{entry.entry_id}_{kind}_"
     for reg_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
         unique_id = reg_entry.unique_id
         if not unique_id.startswith(prefix):
             continue
-        zone_id = unique_id[len(prefix) :].split("_", 1)[0]
-        if zone_id not in keep:
+        item_id = unique_id[len(prefix) :].split("_", 1)[0]
+        if item_id not in keep:
             registry.async_remove(reg_entry.entity_id)
 
 

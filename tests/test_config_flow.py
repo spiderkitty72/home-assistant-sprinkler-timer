@@ -25,7 +25,7 @@ async def test_create_controller_defaults_to_sunday(hass: HomeAssistant) -> None
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Front yard"
-    assert result["options"] == {CONF_WEEK_START: "sun", "zones": []}
+    assert result["options"] == {CONF_WEEK_START: "sun", "zones": [], "programs": []}
 
 
 async def test_many_controllers_allowed(hass: HomeAssistant) -> None:
@@ -37,7 +37,7 @@ async def test_many_controllers_allowed(hass: HomeAssistant) -> None:
         result["flow_id"], {CONF_NAME: "Back yard", CONF_WEEK_START: "mon"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["options"] == {CONF_WEEK_START: "mon", "zones": []}
+    assert result["options"] == {CONF_WEEK_START: "mon", "zones": [], "programs": []}
 
 
 async def test_duplicate_name_rejected(hass: HomeAssistant) -> None:
@@ -111,7 +111,9 @@ async def test_add_edit_remove_zone(hass: HomeAssistant) -> None:
     hass.states.async_set("switch.front", "off")
     hass.states.async_set("switch.back", "off")
     entry = MockConfigEntry(
-        domain=DOMAIN, title="Yard", options={CONF_WEEK_START: "sun", "zones": []}
+        domain=DOMAIN,
+        title="Yard",
+        options={CONF_WEEK_START: "sun", "zones": [], "programs": []},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

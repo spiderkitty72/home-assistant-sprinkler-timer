@@ -30,7 +30,10 @@
           "settings": "Controller settings",
           "add_zone": "Add a zone",
           "edit_zone": "Edit a zone",
-          "remove_zone": "Remove zones"
+          "remove_zone": "Remove zones",
+          "add_program": "Add a program",
+          "edit_program": "Edit a program",
+          "remove_program": "Remove programs"
         }
       },
       "settings": {
@@ -93,13 +96,51 @@
         "data": {
           "zones": "Zones to remove"
         }
+      },
+      "edit_program": {
+        "title": "Edit a program",
+        "data": {
+          "program": "Program"
+        }
+      },
+      "program": {
+        "title": "Program",
+        "description": "A program starts at its start time on the chosen days and runs its zones one after another.",
+        "data": {
+          "name": "Program name",
+          "days": "Days",
+          "start_time": "Start time",
+          "zones": "Zones",
+          "gap_seconds": "Gap between zones"
+        },
+        "data_description": {
+          "name": "For example Morning.",
+          "days": "The days this program runs.",
+          "start_time": "When the first zone starts. The rest follow in order.",
+          "zones": "Pick the zones in the order they should run.",
+          "gap_seconds": "A pause between zones so water pressure can settle. Default 5 seconds."
+        }
+      },
+      "program_minutes": {
+        "title": "Zone run times",
+        "description": "Run order: {order}.\n\nSet how many minutes each zone runs. The program's multiplier scales these times."
+      },
+      "remove_program": {
+        "title": "Remove programs",
+        "description": "The chosen programs and their entities are deleted.",
+        "data": {
+          "programs": "Programs to remove"
+        }
       }
     },
     "error": {
       "name_required": "Enter a name.",
       "zone_name_exists": "Another zone already has this name.",
       "entity_in_use": "Another zone already uses this entity.",
-      "hard_limit_below_max": "The hard limit can't be lower than the max run time."
+      "hard_limit_below_max": "The hard limit can't be lower than the max run time.",
+      "program_name_exists": "Another program already has this name.",
+      "days_required": "Pick at least one day.",
+      "zones_required": "Pick at least one zone."
     }
   },
   "entity": {
@@ -120,11 +161,22 @@
           },
           "queue": {
             "name": "Queue"
+          },
+          "current_program": {
+            "name": "Current program"
           }
         }
       },
       "time_remaining": {
         "name": "Time remaining"
+      },
+      "next_run": {
+        "name": "Next run",
+        "state_attributes": {
+          "program": {
+            "name": "Program"
+          }
+        }
       }
     },
     "button": {
@@ -136,11 +188,38 @@
       },
       "zone_run": {
         "name": "Run {zone}"
+      },
+      "program_run": {
+        "name": "Run {program}"
+      }
+    },
+    "switch": {
+      "controller_enabled": {
+        "name": "Schedules enabled"
+      },
+      "program_enabled": {
+        "name": "{program} enabled"
+      }
+    },
+    "number": {
+      "program_multiplier": {
+        "name": "{program} multiplier"
       }
     }
   },
   "selector": {
     "week_start": {
+      "options": {
+        "sun": "Sunday",
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday"
+      }
+    },
+    "days": {
       "options": {
         "sun": "Sunday",
         "mon": "Monday",
